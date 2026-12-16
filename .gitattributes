@@ -1,0 +1,2 @@
+# Deployed to Debian: keep LF line endings in every checkout.
+* text=auto eol=lf

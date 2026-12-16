@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenStationManager (scheduler, web UI, stream relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=osm
+Group=osm
+Environment=OSM_CONFIG=/etc/osm/osm.toml
+ExecStart=/opt/osm/.venv/bin/osm serve
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/osm
+
+[Install]
+WantedBy=multi-user.target

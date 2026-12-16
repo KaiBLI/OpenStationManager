@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenStationManager playout (Liquidsoap)
+After=network-online.target osm.service
+Wants=osm.service
+
+[Service]
+Type=simple
+User=osm
+Group=osm
+EnvironmentFile=/etc/osm/liquidsoap.env
+ExecStart=/usr/bin/liquidsoap /opt/osm/liquidsoap/osm.liq
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

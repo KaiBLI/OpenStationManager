@@ -1,0 +1,76 @@
+# OpenStationManager configuration  (/etc/osm/osm.toml)
+# Every key is optional; the values shown are the defaults unless noted.
+
+[station]
+name = "Open Station"
+description = "Open Station"
+genre = "Various"
+url = ""
+# Address listeners / the PAD service use to reach this box. Used for the
+# stream URL in /stream.m3u and for artwork URLs (StreamUrl, now-playing API).
+public_url = "http://osm.example.lan:8000"
+
+[paths]
+data_dir = "/var/lib/osm"
+# Individual folders default to sub-folders of data_dir:
+# music = "/var/lib/osm/library/music"        # sub-folder name = category
+# jingles = "/var/lib/osm/library/jingles"
+# adverts = "/var/lib/osm/library/adverts"
+# news = "/var/lib/osm/bulletins/news"        # newest file airs at news slots
+# traffic = "/var/lib/osm/bulletins/traffic"
+# emergency = "/var/lib/osm/emergency"        # played by Liquidsoap if OSM is down
+
+[scheduler]
+artist_separation_min = 60
+title_separation_min = 180
+late_tolerance_s = 20      # drop songs if a hard-timed item would be later than this
+early_tolerance_s = 90     # add a filler song if a hard-timed item would be this early
+filler_category = ""       # "" = any song
+hours_ahead = 1
+
+[bulletins]
+news_max_age_min = 70      # older news is never aired; the slot is skipped
+traffic_max_age_min = 30
+nominal_news_s = 120       # planning length until the real file is known
+nominal_traffic_s = 60
+keep_hours = 24
+
+# Optional: poll a URL for new bulletins (e.g. your news provider's latest file)
+# [[bulletins.sources]]
+# kind = "news"
+# url = "https://news.example.com/latest.mp3"
+# interval_s = 60
+
+[metadata]
+# In-stream ICY metadata consumed by the PAD service (ODCC). Defaults reproduce
+# the Global/DAX layout: StreamTitle, StreamUrl, inf, track_info, UTC.
+metaint = 8000
+title_format = "{artist} - {title}"
+non_music_title = "empty"  # empty | station | item | keep
+stream_url = ""            # "" (reference; ODCC fetches artwork itself) | "artwork"
+inf = ""                   # opaque station code sent in inf='' (reference: e.g. "LZTHW")
+lookahead = 2
+music_types = ["song"]
+status_now = "H"
+status_next = "C"
+# type_codes = { song = "T", jingle = "J", sting = "J", news = "N", traffic = "N", advert = "A", file = "O" }
+
+[stream]
+source_host = "127.0.0.1"  # Liquidsoap pushes MP3 here
+source_port = 8010
+source_password = "CHANGE-ME"   # must match OSM_SOURCE_PASSWORD in liquidsoap.env
+mount = "/stream.mp3"
+bitrate = 128
+
+[liquidsoap]
+telnet_host = "127.0.0.1"
+telnet_port = 1234
+queue_id = "osm_queue"
+playout_token = "CHANGE-ME"     # must match OSM_PLAYOUT_TOKEN in liquidsoap.env
+
+[web]
+host = "0.0.0.0"
+port = 8000
+admin_user = "admin"
+admin_password = "CHANGE-ME"    # empty disables the login (do not do this on a shared network)
+frontend_dist = "/opt/osm/frontend/dist"
