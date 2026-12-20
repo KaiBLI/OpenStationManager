@@ -18,6 +18,11 @@ SLOT_TYPES = ("song", "jingle", "sting", "advert", "news", "traffic", "file")
 
 MUSIC_TYPES = ("song",)
 
+# Log entry type of the station-wide top-of-hour file. It is not a clock slot:
+# the engine adds it to the log just before each hour and Liquidsoap plays it
+# from its own queue exactly on the hour, cutting whatever is on air.
+TOH_TYPE = "toh"
+
 
 class Base(DeclarativeBase):
     pass
@@ -103,6 +108,15 @@ class GridSlot(Base):
     weekday: Mapped[int] = mapped_column(Integer)  # 0 = Monday
     hour: Mapped[int] = mapped_column(Integer)
     clock_id: Mapped[int] = mapped_column(ForeignKey("clocks.id", ondelete="CASCADE"))
+
+
+class Setting(Base):
+    """Station settings edited from the web UI (JSON values)."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String, default="")
 
 
 class LogEntry(Base):

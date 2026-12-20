@@ -7,6 +7,8 @@ Automated radio playout for a single station, running on a Debian box. It:
 * builds the **schedule** from hour templates ("clocks") and a weekly grid,
   with hard-timed items such as news at :00 and travel at :30;
 * inserts **jingles and stings** from the library;
+* can play a **top-of-hour file** (e.g. an ident) that starts exactly at
+  hh:00:00, fading out whatever is on air (set it on the Grid page);
 * airs the newest **news and traffic bulletin** from a drop folder or a polled
   URL, and skips the slot rather than air a stale one;
 * outputs a **128 kbit/s MP3 stream** whose ICY metadata matches the layout

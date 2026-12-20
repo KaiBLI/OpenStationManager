@@ -25,6 +25,13 @@ export interface NowItem {
   status: string;
 }
 
+export interface TopOfHour {
+  enabled: boolean;
+  media_id: number | null;
+  media: { id: number; kind: string; title: string; artist: string; duration: number; available: boolean } | null;
+  next_top: string;
+}
+
 export interface NowPlaying {
   station: string;
   now: NowItem | null;
@@ -207,6 +214,9 @@ export const api = {
   deleteClock: (id: number) => request<{ ok: boolean }>("DELETE", `/api/clocks/${id}`),
   grid: () => request<GridCell[]>("GET", "/api/grid"),
   putGrid: (cells: GridCell[]) => request<GridCell[]>("PUT", "/api/grid", cells),
+  topOfHour: () => request<TopOfHour>("GET", "/api/settings/top-of-hour"),
+  putTopOfHour: (v: { enabled: boolean; media_id: number | null }) =>
+    request<TopOfHour>("PUT", "/api/settings/top-of-hour", v),
 
   log: (hour: string, hours = 1) => request<{ hour: string; entries: LogEntry[] }>("GET", `/api/log${qs({ hour, hours })}`),
   generate: (hour: string) => request<{ entries: LogEntry[] }>("POST", "/api/log/generate", { hour }),

@@ -70,3 +70,16 @@ def test_playout_token(cfg):
     with client(cfg) as c:
         assert c.post("/api/playout/started?entry=0").status_code == 403
         assert c.post("/api/playout/started?entry=0", headers={"X-OSM-Token": "tok"}).status_code == 200
+
+
+def test_top_of_hour_settings(cfg, library):
+    with client(cfg) as c:
+        c.post("/api/media/scan")
+        r = c.get("/api/settings/top-of-hour").json()
+        assert r["enabled"] is False and r["media"] is None
+        assert c.put("/api/settings/top-of-hour", json={"enabled": True}).status_code == 400
+        assert c.put("/api/settings/top-of-hour", json={"enabled": True, "media_id": 99999}).status_code == 404
+        jingle = c.get("/api/media", params={"kind": "jingle"}).json()["items"][0]
+        r = c.put("/api/settings/top-of-hour", json={"enabled": True, "media_id": jingle["id"]}).json()
+        assert r["enabled"] and r["media"]["title"] == jingle["title"] and r["media"]["available"]
+        assert c.get("/api/settings/top-of-hour").json()["media_id"] == jingle["id"]

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .api import library, onair, schedule
+from .api import library, onair, schedule, settings
 from .config import Config, load_config
 from .station import Station
 
@@ -70,6 +70,7 @@ def create_app(cfg: Config | None = None, start_services: bool = True) -> FastAP
     app.include_router(library.router)
     app.include_router(schedule.router)
     app.include_router(onair.router)
+    app.include_router(settings.router)
 
     @app.get(cfg.stream.mount, include_in_schema=False)
     async def stream(request: Request):

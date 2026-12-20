@@ -177,3 +177,78 @@ def test_metadata_matches_reference_behaviour(cfg):
     cfg.metadata.stream_url = "artwork"
     m.update(_np("song"))
     assert parse_metadata(m.text())["StreamUrl"] == "http://x/art/1"
+
+
+def _toh_engine(db, cfg, enabled=True):
+    from osm.models import Media
+    from osm.settings import TopOfHour, save_top_of_hour
+
+    with db.session() as s:
+        scan_library(s, cfg)
+        seed_defaults(s)
+        jingle = s.scalar(select(Media).where(Media.kind == "jingle"))
+        save_top_of_hour(s, TopOfHour(enabled=enabled, media_id=jingle.id))
+    engine = PlayoutEngine(cfg, db, EventBus())
+    engine.ls = FakeLiquidsoap()
+    return engine
+
+
+def _pushed(fake, queue):
+    return [int(c.split('osm_entry="')[1].split('"')[0]) for c in fake.commands if c.startswith(f"{queue}.push ")]
+
+
+def test_top_of_hour_queued_once_before_the_hour(db, cfg, library):
+    engine = _toh_engine(db, cfg)
+    engine.tick(HOUR + timedelta(minutes=30))  # far from the hour: nothing
+    assert _pushed(engine.ls, "osm_toh") == []
+    before_top = HOUR + timedelta(minutes=59, seconds=30)
+    engine.tick(before_top)
+    engine.tick(before_top + timedelta(seconds=5))
+    toh_ids = _pushed(engine.ls, "osm_toh")
+    assert len(toh_ids) == 1
+    with db.session() as s:
+        nxt = s.scalars(
+            select(LogEntry).where(LogEntry.air_hour == HOUR + timedelta(hours=1)).order_by(LogEntry.position)
+        ).all()
+        assert nxt[0].id == toh_ids[0] and nxt[0].slot_type == "toh" and nxt[0].status == "queued"
+        assert nxt[0].planned_start == HOUR + timedelta(hours=1)
+        assert [e.position for e in nxt] == list(range(len(nxt)))  # hour's log moved down one
+
+
+def test_top_of_hour_cuts_current_item_but_keeps_main_queue(db, cfg, library):
+    engine = _toh_engine(db, cfg)
+    now = HOUR + timedelta(minutes=59, seconds=30)
+    engine.tick(now)
+    (main1,) = _pushed(engine.ls, "osm_queue")
+    (toh,) = _pushed(engine.ls, "osm_toh")
+    engine.on_started(main1)
+    engine.tick(now)
+    main2 = _pushed(engine.ls, "osm_queue")[-1]
+    engine.on_started(toh)  # hh:00:00
+    engine.tick(now)
+    assert _pushed(engine.ls, "osm_queue") == [main1, main2]  # main2 still waiting, nothing extra
+    with db.session() as s:
+        assert s.get(LogEntry, main1).status == "played"
+        assert s.get(LogEntry, main1).note == "faded for top of hour"
+        assert s.get(LogEntry, main2).status == "queued"
+        assert s.get(LogEntry, toh).status == "playing"
+    assert engine.now_playing["now"]["type"] == "toh"
+    assert parse_metadata(engine.meta.text())["StreamTitle"] == ""
+
+
+def test_top_of_hour_disabled_or_unplayed(db, cfg, library):
+    engine = _toh_engine(db, cfg, enabled=False)
+    engine.tick(HOUR + timedelta(minutes=59, seconds=30))
+    assert _pushed(engine.ls, "osm_toh") == []
+
+    from osm.settings import TopOfHour, save_top_of_hour, top_of_hour
+
+    with db.session() as s:
+        save_top_of_hour(s, TopOfHour(enabled=True, media_id=top_of_hour(s).media_id))
+    engine.tick(HOUR + timedelta(minutes=59, seconds=59))  # within 2 s of the hour: too late
+    assert _pushed(engine.ls, "osm_toh") == []
+    engine.tick(HOUR + timedelta(minutes=59, seconds=50))
+    (toh,) = _pushed(engine.ls, "osm_toh")
+    engine.tick(HOUR + timedelta(hours=1, seconds=40))  # Liquidsoap never started it
+    with db.session() as s:
+        assert s.get(LogEntry, toh).status == "skipped"

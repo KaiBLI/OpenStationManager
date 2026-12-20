@@ -1,7 +1,69 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useEffect, useState } from "react";
-import { api, GridCell } from "../api";
-import { useLoad, WEEKDAYS } from "../util";
+import { api, GridCell, TopOfHour } from "../api";
+import { MediaPicker, Modal, TypeBadge } from "../components";
+import { fmtDur, useLoad, WEEKDAYS } from "../util";
+
+/** Station-wide file played exactly at hh:00:00 every hour. */
+function TopOfHourCard() {
+  const [toh, setToh] = useState<TopOfHour | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    api.topOfHour().then(setToh).catch((e) => setErr(String((e as Error).message)));
+  }, []);
+
+  const save = async (v: { enabled: boolean; media_id: number | null }) => {
+    try {
+      setToh(await api.putTopOfHour(v));
+      setErr("");
+    } catch (e) {
+      setErr(String((e as Error).message));
+    }
+  };
+
+  if (!toh) return null;
+  const m = toh.media;
+  return (
+    <div className="card">
+      <div className="row gap wrap">
+        <h3 className="grow">Top of hour</h3>
+        <label className="row gap">
+          <input type="checkbox" checked={toh.enabled} disabled={!toh.media_id}
+                 onChange={(e) => save({ enabled: e.target.checked, media_id: toh.media_id })} />
+          Play every hour
+        </label>
+      </div>
+      <p className="muted">
+        Starts exactly at hh:00:00, fading out whatever is on air; the hour's log continues after it.
+      </p>
+      <div className="row gap wrap">
+        {m ? (
+          <>
+            <TypeBadge type={m.kind} />
+            <span className="grow">
+              <span className="t-title">{m.title}</span> <span className="t-artist">{m.artist}</span>
+              <span className="mono muted"> {fmtDur(m.duration)}</span>
+              {!m.available && <span className="warn-text"> (file missing or disabled)</span>}
+            </span>
+          </>
+        ) : (
+          <span className="grow muted">No file chosen.</span>
+        )}
+        <button className="btn" onClick={() => setPicking(true)}>{m ? "Change file" : "Choose file"}</button>
+        {m && <button className="btn ghost" onClick={() => save({ enabled: false, media_id: null })}>Clear</button>}
+      </div>
+      {toh.enabled && <p className="muted mono">Next: {new Date(toh.next_top).toLocaleTimeString()}</p>}
+      {err && <div className="notice">{err}</div>}
+      {picking && (
+        <Modal title="Top-of-hour file" onClose={() => setPicking(false)}>
+          <MediaPicker kind="jingle" onPick={(x) => { setPicking(false); save({ enabled: true, media_id: x.id }); }} />
+        </Modal>
+      )}
+    </div>
+  );
+}
 
 const key = (d: number, h: number) => `${d}:${h}`;
 
@@ -70,6 +132,7 @@ export default function Grid() {
         </div>
       </div>
       {msg && <div className="notice">{msg}</div>}
+      <TopOfHourCard />
       <div className="card">
         <div className="row gap wrap pad-b">
           <span className="muted">Brush:</span>

@@ -142,6 +142,8 @@ class LiquidsoapConfig:
     telnet_host: str = "127.0.0.1"
     telnet_port: int = 1234
     queue_id: str = "osm_queue"
+    # Queue that only plays exactly at the top of the hour.
+    toh_queue_id: str = "osm_toh"
     playout_token: str = ""  # shared secret for /api/playout/started
 
 

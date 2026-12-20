@@ -66,6 +66,7 @@ bitrate = 128
 telnet_host = "127.0.0.1"
 telnet_port = 1234
 queue_id = "osm_queue"
+toh_queue_id = "osm_toh"   # top-of-hour queue (see liquidsoap/osm.liq)
 playout_token = "CHANGE-ME"     # must match OSM_PLAYOUT_TOKEN in liquidsoap.env
 
 [web]

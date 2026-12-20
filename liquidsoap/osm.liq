@@ -9,6 +9,8 @@
 #   * Each time an item starts we tell OSM (POST /api/playout/started), which
 #     updates the log and the PAD metadata and pushes the next item.
 #   * If OSM has nothing (or is down) an emergency playlist keeps us on air.
+#   * The top-of-hour file waits in its own queue ("osm_toh") and starts at
+#     exactly hh:00:00, fading out whatever is on air.
 #   * Output is MP3 128 kbit/s pushed to OSM's stream relay, which adds the
 #     ICY metadata (StreamTitle/StreamUrl/inf/track_info/UTC) for the PAD service.
 
@@ -48,9 +50,45 @@ end
 
 safety = playlist(id="emergency", mode="randomize", reload_mode="watch", emergency)
 
-radio = fallback(id="osm_main", track_sensitive=true, [queue, safety])
-radio = on_track(notify, radio)
-radio = crossfade(duration=3., fade_in=0.3, fade_out=2.5, radio)
+main = fallback(id="osm_main", track_sensitive=true, [queue, safety])
+main = on_track(notify, main)
+radio = crossfade(duration=3., fade_in=0.3, fade_out=2.5, main)
+
+# ------------------------------------------------------------- top of hour
+# OSM pushes the file here shortly before the hour. It only becomes eligible
+# during the first 30 seconds of the hour, so it starts exactly on hh:00:00
+# (and a push that arrives too late is never aired late).
+toh = request.queue(id="osm_toh")
+toh = on_track(notify, toh)
+
+toh_fade = 1.
+
+def at_top_of_hour() =
+  t = time.local()
+  t.min == 0 and t.sec < 30
+end
+
+# Once the fade-out is over, drop the interrupted item so the main queue
+# carries on with the next item instead of resuming it mid-way.
+def cut_main(_) =
+  thread.run(delay=toh_fade +. 0.5, { source.skip(main) })
+end
+toh = on_track(cut_main, toh)
+
+def into_toh(old, new) =
+  add(normalize=false, [new, fade.out(duration=toh_fade, old)])
+end
+
+def back_to_main(_, new) =
+  new
+end
+
+radio = switch(
+  id="osm_switch",
+  track_sensitive=false,
+  transitions=[into_toh, back_to_main],
+  [(at_top_of_hour, toh), ({true}, radio)]
+)
 radio = mksafe(radio)
 
 # ------------------------------------------------------------------ control

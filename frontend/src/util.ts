@@ -36,6 +36,7 @@ export const TYPE_COLORS: Record<string, string> = {
   news: "#ef4444",
   traffic: "#f97316",
   file: "#14b8a6",
+  toh: "#eab308",
   other: "#64748b",
 };
 

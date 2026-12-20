@@ -9,6 +9,10 @@ timing:
 * a song that would make the next hard-timed item late is dropped;
 * if a hard-timed item would start too early, a filler song is inserted;
 * news/traffic resolve to the newest bulletin at queue time.
+
+The optional top-of-hour file is separate: shortly before each hour it is
+pushed to a second Liquidsoap queue that only plays from hh:00:00 exactly,
+cutting whatever is on air; the normal queue then carries on after it.
 """
 from __future__ import annotations
 
@@ -23,17 +27,24 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from . import bulletins
+from . import bulletins, settings
 from .config import Config
 from .db import Database
 from .events import EventBus
 from .icy import TrackInfoItem, build_metadata, encode_track_info
-from .models import MUSIC_TYPES, ClockItem, LogEntry, Media
+from .models import MUSIC_TYPES, TOH_TYPE, ClockItem, LogEntry, Media
 from .scheduler import HOUR, Rotation, ensure_logs, hour_floor, pick_media
 
 log = logging.getLogger(__name__)
 
 HARD_SKIP_AFTER_S = 300  # a hard item this late is dropped (e.g. stale news)
+
+# Top of hour: the file is pushed between TOH_LEAD_S and TOH_MIN_LEAD_S before
+# the hour. Liquidsoap plays it only during the first TOH_WINDOW_S seconds of
+# the hour (see osm.liq), so a push that came too late is never aired late.
+TOH_LEAD_S = 45
+TOH_MIN_LEAD_S = 2
+TOH_WINDOW_S = 30
 
 
 # ---------------------------------------------------------------- liquidsoap
@@ -115,7 +126,9 @@ def playing_entry(session: Session) -> LogEntry | None:
 def queued_entries(session: Session) -> list[LogEntry]:
     return list(
         session.scalars(
-            select(LogEntry).where(LogEntry.status == "queued").order_by(LogEntry.air_hour, LogEntry.position)
+            select(LogEntry)
+            .where(LogEntry.status == "queued", LogEntry.slot_type != TOH_TYPE)
+            .order_by(LogEntry.air_hour, LogEntry.position)
         )
     )
 
@@ -236,18 +249,22 @@ def resolve_entry(session: Session, cfg: Config, e: LogEntry) -> Resolved | None
 
 
 def mark_started(session: Session, entry_id: int, now: datetime) -> LogEntry | None:
+    e = session.get(LogEntry, entry_id) if entry_id else None
     for p in session.scalars(select(LogEntry).where(LogEntry.status == "playing")):
         p.status = "played"
         p.ended_at = now
-    if not entry_id:
-        return None
-    e = session.get(LogEntry, entry_id)
+        cut_short = p.started_at and p.started_at + timedelta(seconds=p.duration - 2) > now
+        if e is not None and e.slot_type == TOH_TYPE and cut_short:
+            p.note = "faded for top of hour"
     if e is None:
         return None
-    # Anything queued ahead of it that never started was lost.
-    for q in queued_entries(session):
-        if q.id != e.id and (q.air_hour, q.position) < (e.air_hour, e.position):
-            q.status, q.note = "skipped", "not aired"
+    # Anything queued ahead of it that never started was lost. The top-of-hour
+    # file plays from its own queue, so what is waiting in the main queue
+    # still airs after it.
+    if e.slot_type != TOH_TYPE:
+        for q in queued_entries(session):
+            if q.id != e.id and (q.air_hour, q.position) < (e.air_hour, e.position):
+                q.status, q.note = "skipped", "not aired"
     e.status = "playing"
     e.started_at = now
     if e.media_id:
@@ -437,7 +454,7 @@ class PlayoutEngine:
             log.exception("Playout tick failed")
             self.status.last_error = str(exc)
 
-    def tick(self) -> None:
+    def tick(self, now: datetime | None = None) -> None:
         with self._lock:
             alive = self.ls.ping()
             if alive != self.status.liquidsoap:
@@ -445,10 +462,11 @@ class PlayoutEngine:
                 self.events.publish("status", {"liquidsoap": alive})
                 if alive:
                     self._on_liquidsoap_connected()
-            now = datetime.now()
+            now = now or datetime.now()
             with self.db.session() as s:
                 if alive:
                     self._expire_stuck(s, now)
+                    self._top_of_hour(s, now)
                     if not queued_entries(s):
                         self._push_next(s, now)
                 else:
@@ -477,6 +495,56 @@ class PlayoutEngine:
                 deadline = q.queued_at + timedelta(seconds=30)
             if now > deadline:
                 q.status, q.note = "skipped", "liquidsoap did not play it"
+
+    def _top_of_hour(self, s: Session, now: datetime) -> None:
+        """Queue the top-of-hour file for the coming hour, once."""
+        top = hour_floor(now) + HOUR
+        # A previous one that Liquidsoap never started will not play now.
+        for q in s.scalars(select(LogEntry).where(LogEntry.slot_type == TOH_TYPE, LogEntry.status == "queued")):
+            if now > q.air_hour + timedelta(seconds=TOH_WINDOW_S + 5):
+                q.status, q.note = "skipped", "liquidsoap did not play it"
+        lead = (top - now).total_seconds()
+        if not TOH_MIN_LEAD_S <= lead <= TOH_LEAD_S:
+            return
+        toh = settings.top_of_hour(s)
+        if not toh.enabled or toh.media_id is None:
+            return
+        if s.scalar(select(LogEntry.id).where(LogEntry.slot_type == TOH_TYPE, LogEntry.air_hour == top)):
+            return  # already handled for this hour
+        ensure_logs(s, self.cfg, top)  # so the new entry goes ahead of the hour's log
+        media = s.get(Media, toh.media_id)
+        e = LogEntry(
+            air_hour=top,
+            position=0,
+            slot_type=TOH_TYPE,
+            category=media.category if media else "",
+            media_id=media.id if media else None,
+            planned_start=top,
+            duration=media.play_length if media else 0.0,
+            hard=True,
+            title=media.title if media else "",
+            artist=media.artist if media else "",
+            note="top of hour",
+            status="queued",
+            queued_at=now,
+        )
+        queue = self.cfg.liquidsoap.toh_queue_id
+        if media is None or media.missing or not media.enabled:
+            e.status, e.note = "skipped", "top-of-hour file unavailable"
+        elif self.ls.command(f"{queue}.queue").strip():
+            e.status, e.note = "skipped", "previous top-of-hour file still waiting in Liquidsoap"
+        s.execute(
+            update(LogEntry).where(LogEntry.air_hour == top).values(position=LogEntry.position + 1)
+        )
+        s.add(e)
+        s.flush()
+        if e.status != "queued":
+            log.warning("Top of hour %s skipped: %s", f"{top:%H:%M}", e.note)
+            return
+        e.resolved_path = media.path
+        reply = self.ls.command(f"{queue}.push {request_uri(e, media.path, media)}")
+        self.status.last_push = f"{now:%H:%M:%S} #{e.id} top of hour: {e.title} ({reply})"
+        log.info("Queued top of hour #%s for %s: %s", e.id, f"{top:%H:%M}", e.title)
 
     def _push_next(self, s: Session, now: datetime) -> None:
         for _ in range(20):  # skip unresolvable items (e.g. no fresh news)
