@@ -27,13 +27,16 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from . import bulletins, settings
+from pathlib import Path
+
+from . import bulletins, plugins, settings
 from .config import Config
 from .db import Database
 from .events import EventBus
 from .icy import TrackInfoItem, build_metadata, encode_track_info
 from .models import MUSIC_TYPES, TOH_TYPE, ClockItem, LogEntry, Media
-from .scheduler import HOUR, Rotation, ensure_logs, hour_floor, pick_media
+from .models import Block, BlockSlot
+from .scheduler import HOUR, Rotation, droppable, ensure_logs, filler_entry, filler_pools, hour_floor, pick_filler
 
 log = logging.getLogger(__name__)
 
@@ -154,31 +157,29 @@ def upcoming_entries(session: Session, now: datetime, limit: int = 50) -> list[L
     )
 
 
+def _block_of(session: Session, e: LogEntry) -> Block | None:
+    if not e.source.startswith("block:"):
+        return None
+    slot = session.get(BlockSlot, int(e.source.split(":")[1]))
+    return slot.block if slot else None
+
+
 def _insert_filler(session: Session, cfg: Config, before: LogEntry, at: datetime, gap: float) -> LogEntry | None:
     rotation = Rotation.load(session, cfg, at)
-    item = ClockItem(slot_type="song", category=cfg.scheduler.filler_category)
-    media = pick_media(session, "song", item.category, at, rotation, max_len=gap + cfg.scheduler.late_tolerance_s)
-    if media is None or media.play_length > gap + cfg.scheduler.late_tolerance_s:
+    pools = filler_pools(session, cfg, _block_of(session, before))
+    media = pick_filler(session, pools, at, rotation, gap + cfg.scheduler.late_tolerance_s)
+    if media is None:
         return None
     session.execute(
         update(LogEntry)
         .where(LogEntry.air_hour == before.air_hour, LogEntry.position >= before.position)
         .values(position=LogEntry.position + 1)
     )
-    filler = LogEntry(
-        air_hour=before.air_hour,
-        position=before.position - 1,
-        slot_type="song",
-        category=media.category,
-        media_id=media.id,
-        planned_start=at,
-        duration=media.play_length,
-        title=media.title,
-        artist=media.artist,
-        note="filler",
-        status="scheduled",
-        hard=False,
-    )
+    filler = filler_entry(before.air_hour, media, at)
+    filler.position = before.position - 1
+    filler.status = "scheduled"
+    filler.hard = False
+    filler.source = before.source
     session.add(filler)
     session.flush()
     return filler
@@ -214,7 +215,7 @@ def choose_next(session: Session, cfg: Config, now: datetime) -> LogEntry | None
         if cold_start and planned_end < now:
             e.status, e.note = "skipped", "missed (start-up)"
             continue
-        if e.slot_type == "song":
+        if droppable(e):
             nxt_hard = next((x for x in candidates[i + 1 :] if x.hard), None)
             if nxt_hard is not None:
                 finish = t + timedelta(seconds=e.duration)
@@ -240,12 +241,36 @@ def resolve_entry(session: Session, cfg: Config, e: LogEntry) -> Resolved | None
         e.duration = b.duration
         e.note = b.path.name
         return Resolved(str(b.path), None)
+    if e.slot_type == "show":
+        return resolve_show(session, e)
     media = session.get(Media, e.media_id) if e.media_id else None
     if media is None or media.missing or not media.enabled:
         return None
     e.resolved_path = media.path
     e.title, e.artist, e.duration = media.title, media.artist, media.play_length
     return Resolved(media.path, media)
+
+
+def resolve_show(session: Session, e: LogEntry) -> Resolved | None:
+    """Ask the show plugin for a local file (it never downloads here)."""
+    found = plugins.active.show_provider(e.category)
+    if found is None:
+        e.note = "no show plugin loaded"
+        return None
+    provider, show = found
+    try:
+        path = provider.resolve(session, show, e)
+    except Exception:
+        log.exception("Show plugin failed to resolve '%s'", e.category)
+        path = None
+    if not path or not Path(path).is_file():
+        e.note = e.note if e.note and e.note != "episode not chosen yet" else "episode not downloaded"
+        return None
+    e.resolved_path = str(path)
+    length = bulletins.duration_of(Path(path))
+    if length > 0:
+        e.duration = length
+    return Resolved(str(path), None)
 
 
 def mark_started(session: Session, entry_id: int, now: datetime) -> LogEntry | None:

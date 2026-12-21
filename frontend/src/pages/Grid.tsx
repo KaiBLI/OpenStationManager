@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useEffect, useState } from "react";
-import { api, GridCell, TopOfHour } from "../api";
+import { api, Block, GridCell, TopOfHour } from "../api";
 import { MediaPicker, Modal, TypeBadge } from "../components";
 import { fmtDur, useLoad, WEEKDAYS } from "../util";
 
@@ -66,10 +66,29 @@ function TopOfHourCard() {
 }
 
 const key = (d: number, h: number) => `${d}:${h}`;
+const WEEK = 7 * 24 * 60;
+
+/** Blocks covering any part of each hour of the week. */
+function blockCover(blocks: Block[]): Map<string, { block: Block; full: boolean }> {
+  const out = new Map<string, { block: Block; full: boolean }>();
+  for (const b of blocks) {
+    for (const s of b.slots) {
+      const a = s.weekday * 1440 + s.start_min;
+      for (let m = Math.floor(a / 60) * 60; m < a + s.duration_min; m += 60) {
+        const wm = m % WEEK;
+        const full = m >= a && m + 60 <= a + s.duration_min;
+        const k = key(Math.floor(wm / 1440), Math.floor((wm % 1440) / 60));
+        if (!out.has(k) || full) out.set(k, { block: b, full });
+      }
+    }
+  }
+  return out;
+}
 
 export default function Grid() {
   const [clocks] = useLoad(api.clocks, []);
   const [grid, reload] = useLoad(api.grid, []);
+  const [blocks] = useLoad(api.blocks, []);
   const [cells, setCells] = useState<Map<string, number | null>>(new Map());
   const [brush, setBrush] = useState<number | null>(null);
   const [painting, setPainting] = useState(false);
@@ -121,6 +140,7 @@ export default function Grid() {
   };
 
   const clockById = new Map((clocks ?? []).map((c) => [c.id, c]));
+  const cover = blockCover(blocks ?? []);
 
   return (
     <div>
@@ -133,6 +153,7 @@ export default function Grid() {
       </div>
       {msg && <div className="notice">{msg}</div>}
       <TopOfHourCard />
+      <p className="muted">Blocks (set on the Blocks page) override the clock for the time they cover.</p>
       <div className="card">
         <div className="row gap wrap pad-b">
           <span className="muted">Brush:</span>
@@ -151,13 +172,19 @@ export default function Grid() {
               <div className="grid-hour mono">{String(h).padStart(2, "0")}:00</div>
               {WEEKDAYS.map((_, d) => {
                 const c = clockById.get(cells.get(key(d, h)) ?? -1);
+                const blk = cover.get(key(d, h));
+                const clockTitle = c?.name ?? "Unassigned (falls back to the first clock)";
+                const style = {
+                  background: blk?.full ? blk.block.color : c ? c.color : undefined,
+                  ["--block-color" as string]: blk?.block.color,
+                };
                 return (
-                  <div key={d} className="grid-cell"
-                       style={{ background: c ? c.color : undefined }}
-                       title={c?.name ?? "Unassigned (falls back to the first clock)"}
+                  <div key={d} className={`grid-cell ${blk ? "has-block" : ""}`} style={style}
+                       title={blk ? `Block: ${blk.block.name}${blk.full ? "" : ` (part of the hour; clock: ${clockTitle})`}` : clockTitle}
                        onMouseDown={() => { setPainting(true); paint(d, h); }}
                        onMouseEnter={() => painting && paint(d, h)}>
-                    {c?.name}
+                    {blk && <span className="block-name">▤ {blk.block.name}</span>}
+                    {!blk?.full && c?.name}
                   </div>
                 );
               })}

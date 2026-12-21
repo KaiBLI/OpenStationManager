@@ -47,6 +47,8 @@ def scan_roots(cfg: Config) -> list[ScanRoot]:
         ScanRoot(Path(p.music), "song"),
         ScanRoot(Path(p.jingles), "jingle"),
         ScanRoot(Path(p.adverts), "advert"),
+        # programmes/<Series>/... -> category is the series name
+        ScanRoot(Path(p.programmes), "programme"),
     ]
 
 

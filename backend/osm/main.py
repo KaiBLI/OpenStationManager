@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .api import library, onair, schedule, settings
+from .api import blocks, library, onair, plugins, schedule, series, settings
 from .config import Config, load_config
 from .station import Station
 
@@ -34,12 +34,15 @@ def create_app(cfg: Config | None = None, start_services: bool = True) -> FastAP
         station.events.bind(asyncio.get_running_loop())
         tasks: list[asyncio.Task] = []
         if start_services:
-            for d in (cfg.paths.music, cfg.paths.jingles, cfg.paths.adverts, cfg.paths.news,
+            for d in (cfg.paths.music, cfg.paths.jingles, cfg.paths.adverts, cfg.paths.programmes, cfg.paths.news,
                       cfg.paths.traffic, cfg.paths.emergency, cfg.paths.art_cache):
                 Path(d).mkdir(parents=True, exist_ok=True)
             await station.source.start()
             tasks.append(asyncio.create_task(station.engine.run(), name="playout"))
             tasks.append(asyncio.create_task(station.fetcher.run(), name="bulletins"))
+            for plugin in station.plugins.loaded:
+                if callable(getattr(plugin, "run", None)):
+                    tasks.append(asyncio.create_task(plugin.run(), name=f"plugin:{type(plugin).__name__}"))
         try:
             yield
         finally:
@@ -71,6 +74,9 @@ def create_app(cfg: Config | None = None, start_services: bool = True) -> FastAP
     app.include_router(schedule.router)
     app.include_router(onair.router)
     app.include_router(settings.router)
+    app.include_router(series.router)
+    app.include_router(blocks.router)
+    app.include_router(plugins.router)
 
     @app.get(cfg.stream.mount, include_in_schema=False)
     async def stream(request: Request):

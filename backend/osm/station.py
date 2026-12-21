@@ -11,6 +11,7 @@ from .config import Config
 from .db import Database
 from .events import EventBus
 from .playout import PlayoutEngine
+from .plugins import Plugins, load_plugins
 from .streamer import SourceServer, StreamHub
 
 
@@ -23,6 +24,7 @@ class Station:
     source: SourceServer
     engine: PlayoutEngine
     fetcher: BulletinFetcher
+    plugins: Plugins
 
     @classmethod
     def create(cls, cfg: Config) -> "Station":
@@ -31,7 +33,8 @@ class Station:
         hub = StreamHub(cfg.metadata.metaint, cfg.stream.burst_bytes)
         source = SourceServer(hub, cfg.stream.source_host, cfg.stream.source_port, cfg.stream.source_password)
         engine = PlayoutEngine(cfg, db, events)
-        return cls(cfg, db, events, hub, source, engine, BulletinFetcher(cfg))
+        plugins = load_plugins(cfg, db)
+        return cls(cfg, db, events, hub, source, engine, BulletinFetcher(cfg), plugins)
 
 
 def get_station(request: Request) -> Station:

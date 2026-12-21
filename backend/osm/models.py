@@ -8,13 +8,17 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Un
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # Media kinds held in the library.
-MEDIA_KINDS = ("song", "jingle", "sting", "advert", "news", "traffic", "other")
+MEDIA_KINDS = ("song", "jingle", "sting", "advert", "programme", "news", "traffic", "other")
 
 # Things a clock slot (and therefore a log entry) can ask for.
 #   song/jingle/sting/advert -> pick from the library by category
 #   news/traffic             -> newest bulletin, resolved when it is queued
 #   file                     -> one fixed media item
-SLOT_TYPES = ("song", "jingle", "sting", "advert", "news", "traffic", "file")
+#   series                   -> the next episode of a programme series (the
+#                               category), in order, carrying on from the last
+#   show                     -> an episode of a show (the category) supplied by
+#                               a show-provider plugin (see plugins.py)
+SLOT_TYPES = ("song", "jingle", "sting", "advert", "series", "news", "traffic", "file", "show")
 
 MUSIC_TYPES = ("song",)
 
@@ -110,6 +114,75 @@ class GridSlot(Base):
     clock_id: Mapped[int] = mapped_column(ForeignKey("clocks.id", ondelete="CASCADE"))
 
 
+class Block(Base):
+    """A programme block: content for a stretch of the week (e.g. 18:00-20:00).
+
+    Blocks take priority over the hourly clocks for the time they cover.
+    """
+
+    __tablename__ = "blocks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    color: Mapped[str] = mapped_column(String(16), default="#22c55e")
+    # Repeat the soft song/jingle/sting/series items until the block is full.
+    fill_with_repeat: Mapped[bool] = mapped_column(Boolean, default=False)
+    # JSON list of {"kind", "category"} filler pools; empty = station filler.
+    filler_json: Mapped[str] = mapped_column(String, default="")
+    items: Mapped[list[BlockItem]] = relationship(
+        back_populates="block", order_by="BlockItem.position", cascade="all, delete-orphan"
+    )
+    slots: Mapped[list[BlockSlot]] = relationship(
+        back_populates="block", order_by="(BlockSlot.weekday, BlockSlot.start_min)", cascade="all, delete-orphan"
+    )
+
+    @property
+    def filler(self) -> list[dict]:
+        import json
+
+        try:
+            value = json.loads(self.filler_json) if self.filler_json else []
+        except ValueError:
+            return []
+        return value if isinstance(value, list) else []
+
+
+class BlockItem(Base):
+    __tablename__ = "block_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    block_id: Mapped[int] = mapped_column(ForeignKey("blocks.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    slot_type: Mapped[str] = mapped_column(String(16), default="series")
+    category: Mapped[str] = mapped_column(String(64), default="")
+    media_id: Mapped[int | None] = mapped_column(ForeignKey("media.id"), nullable=True)
+    # Fixed start, in minutes after the block starts (None = follows on).
+    start_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    note: Mapped[str] = mapped_column(String, default="")
+    block: Mapped[Block] = relationship(back_populates="items")
+
+
+class BlockSlot(Base):
+    """Where a block sits in the week. A block may run on several days."""
+
+    __tablename__ = "block_slots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    block_id: Mapped[int] = mapped_column(ForeignKey("blocks.id", ondelete="CASCADE"))
+    weekday: Mapped[int] = mapped_column(Integer)  # 0 = Monday
+    start_min: Mapped[int] = mapped_column(Integer)  # minutes after midnight
+    duration_min: Mapped[int] = mapped_column(Integer)  # may run past midnight
+    block: Mapped[Block] = relationship(back_populates="slots")
+
+
+class Generated(Base):
+    """Marks what has been generated: "hour:<iso>" and "block:<slot>:<iso>"."""
+
+    __tablename__ = "generated"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+
+
 class Setting(Base):
     """Station settings edited from the web UI (JSON values)."""
 
@@ -142,4 +215,6 @@ class LogEntry(Base):
     title: Mapped[str] = mapped_column(String, default="")
     artist: Mapped[str] = mapped_column(String, default="")
     note: Mapped[str] = mapped_column(String, default="")
+    # "" for clock content, else the block occurrence key it belongs to.
+    source: Mapped[str] = mapped_column(String(80), default="", index=True)
     media: Mapped[Media | None] = relationship(lazy="joined")

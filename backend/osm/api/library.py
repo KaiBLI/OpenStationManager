@@ -129,10 +129,11 @@ async def upload(
     category: str = Form(""),
     st: Station = Depends(get_station),
 ):
-    if kind not in ("song", "jingle", "sting", "advert"):
-        raise HTTPException(400, "kind must be song, jingle, sting or advert")
+    if kind not in ("song", "jingle", "sting", "advert", "programme"):
+        raise HTTPException(400, "kind must be song, jingle, sting, advert or programme")
     p = st.cfg.paths
-    base = Path({"song": p.music, "jingle": p.jingles, "sting": p.jingles, "advert": p.adverts}[kind])
+    folders = {"song": p.music, "jingle": p.jingles, "sting": p.jingles, "advert": p.adverts, "programme": p.programmes}
+    base = Path(folders[kind])
     folder = base / safe_name(category) if category else base
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / safe_name(file.filename or "upload.mp3")

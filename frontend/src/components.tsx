@@ -47,7 +47,7 @@ export function MediaPicker({ onPick, kind = "" }: { onPick: (m: Media) => void;
         <input autoFocus placeholder="Search title, artist, album…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={k} onChange={(e) => setK(e.target.value)}>
           <option value="">All kinds</option>
-          {["song", "jingle", "sting", "advert", "other"].map((x) => <option key={x}>{x}</option>)}
+          {["song", "jingle", "sting", "advert", "programme", "other"].map((x) => <option key={x}>{x}</option>)}
         </select>
       </div>
       <div className="picker-list">

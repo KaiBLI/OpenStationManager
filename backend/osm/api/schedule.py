@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select, update
 
 from ..models import SLOT_TYPES, Clock, ClockItem, GridSlot, LogEntry, Media
 from ..playout import entry_track_id, type_code
-from ..scheduler import LogLocked, hour_floor, regenerate_hour, replan_hour
+from ..scheduler import LogLocked, hour_floor, regenerate_hour, replan_hour, show_entry
 from ..station import Station, get_station
 
 router = APIRouter(prefix="/api", tags=["schedule"])
@@ -58,6 +58,8 @@ def _apply_clock(c: Clock, body: ClockIn) -> None:
             raise HTTPException(400, f"slot_type must be one of {SLOT_TYPES}")
         if item.slot_type == "file" and not item.media_id:
             raise HTTPException(400, "file slots need a media_id")
+        if item.slot_type == "show" and not item.category.strip():
+            raise HTTPException(400, "show slots need a show name")
     c.name = body.name
     c.color = body.color
     c.fill_with_repeat = body.fill_with_repeat
@@ -228,6 +230,14 @@ def insert(body: InsertIn, st: Station = Depends(get_station)):
             e.duration = float(
                 st.cfg.bulletins.nominal_news_s if body.slot_type == "news" else st.cfg.bulletins.nominal_traffic_s
             )
+        elif body.slot_type == "show":
+            if not body.category.strip():
+                raise HTTPException(400, "category (the show name) is required for a show")
+            planned = show_entry(s, h, body.category.strip(), h)
+            if planned is None:
+                raise HTTPException(400, "No show plugin is loaded")
+            e.title, e.artist, e.duration = planned.title, planned.artist, planned.duration
+            e.resolved_path = planned.resolved_path
         else:
             raise HTTPException(400, "media_id is required for this slot type")
         s.execute(

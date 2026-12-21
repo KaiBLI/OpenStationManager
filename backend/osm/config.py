@@ -36,6 +36,7 @@ class PathsConfig:
     news: str = ""  # default: <data_dir>/bulletins/news
     traffic: str = ""  # default: <data_dir>/bulletins/traffic
     adverts: str = ""  # default: <data_dir>/library/adverts
+    programmes: str = ""  # default: <data_dir>/library/programmes (<Series>/<episodes>)
     emergency: str = ""  # default: <data_dir>/emergency
 
     def resolve(self) -> "PathsConfig":
@@ -48,6 +49,7 @@ class PathsConfig:
             "news": base / "bulletins" / "news",
             "traffic": base / "bulletins" / "traffic",
             "adverts": base / "library" / "adverts",
+            "programmes": base / "library" / "programmes",
             "emergency": base / "emergency",
         }
         for key, default in defaults.items():
@@ -64,7 +66,11 @@ class SchedulerConfig:
     # dropped to catch up, and how early it may run before a filler is added.
     late_tolerance_s: int = 20
     early_tolerance_s: int = 90
-    filler_category: str = ""  # song category used to fill underruns ("" = any)
+    # Fallback filler when no filler pools are set in the web UI: songs from
+    # this category ("" = any).
+    filler_category: str = ""
+    # Gaps shorter than this are left alone rather than filled.
+    filler_min_gap_s: int = 30
     hours_ahead: int = 1  # logs generated ahead of the current hour
 
 
@@ -157,6 +163,20 @@ class WebConfig:
 
 
 @dataclass
+class PluginsConfig:
+    """Optional plugins, loaded at start-up.
+
+    ``modules`` lists importable Python modules (installed in OSM's virtualenv)
+    that each provide ``setup(ctx)``.  Any other table under ``[plugins]`` is
+    that plugin's own settings, e.g. ``[plugins.radioechoes]`` arrives as
+    ``options["radioechoes"]``.
+    """
+
+    modules: list[str] = field(default_factory=list)
+    options: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+@dataclass
 class Config:
     station: StationConfig = field(default_factory=StationConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
@@ -166,6 +186,21 @@ class Config:
     stream: StreamConfig = field(default_factory=StreamConfig)
     liquidsoap: LiquidsoapConfig = field(default_factory=LiquidsoapConfig)
     web: WebConfig = field(default_factory=WebConfig)
+    plugins: PluginsConfig = field(default_factory=PluginsConfig)
+
+
+def _build_plugins(data: dict[str, Any]) -> PluginsConfig:
+    modules = data.get("modules", [])
+    if not isinstance(modules, list) or not all(isinstance(m, str) for m in modules):
+        raise ValueError("[plugins] modules must be a list of module names")
+    options = {}
+    for key, value in data.items():
+        if key == "modules":
+            continue
+        if not isinstance(value, dict):
+            raise ValueError(f"Unknown config key '{key}' in [plugins] (plugin settings go in [plugins.{key}])")
+        options[key] = value
+    return PluginsConfig(modules=list(modules), options=options)
 
 
 def _build(cls: type, data: dict[str, Any]) -> Any:
@@ -176,7 +211,9 @@ def _build(cls: type, data: dict[str, Any]) -> Any:
             raise ValueError(f"Unknown config key '{key}' in [{cls.__name__}]")
         f = known[key]
         default = f.default_factory() if callable(f.default_factory) else f.default  # type: ignore[misc]
-        if is_dataclass(default) and isinstance(value, dict):
+        if isinstance(default, PluginsConfig) and isinstance(value, dict):
+            value = _build_plugins(value)
+        elif is_dataclass(default) and isinstance(value, dict):
             value = _build(type(default), value)
         elif key == "sources" and isinstance(value, list):
             value = [_build(BulletinSource, v) for v in value]

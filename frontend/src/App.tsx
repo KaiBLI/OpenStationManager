@@ -7,6 +7,7 @@ import LogPage from "./pages/Log";
 import Library from "./pages/Library";
 import Clocks from "./pages/Clocks";
 import Grid from "./pages/Grid";
+import Blocks from "./pages/Blocks";
 import BulletinsPage from "./pages/Bulletins";
 import Metadata from "./pages/Metadata";
 
@@ -15,6 +16,7 @@ const PAGES = [
   { id: "log", label: "Log", icon: "☰", el: LogPage },
   { id: "library", label: "Library", icon: "♫", el: Library },
   { id: "clocks", label: "Clocks", icon: "◷", el: Clocks },
+  { id: "blocks", label: "Blocks", icon: "▤", el: Blocks },
   { id: "grid", label: "Grid", icon: "▦", el: Grid },
   { id: "bulletins", label: "Bulletins", icon: "✎", el: BulletinsPage },
   { id: "metadata", label: "PAD Metadata", icon: "⌁", el: Metadata },

@@ -5,7 +5,7 @@ import { MediaPicker, Modal, TypeBadge } from "../components";
 import { TYPE_COLORS, useLoad } from "../util";
 
 // Nominal lengths used only to draw the clock wheel.
-const NOMINAL: Record<SlotType, number> = { song: 210, jingle: 8, sting: 5, advert: 30, news: 120, traffic: 60, file: 60 };
+const NOMINAL: Record<SlotType, number> = { song: 210, jingle: 8, sting: 5, advert: 30, series: 1740, news: 120, traffic: 60, file: 60, show: 1800 };
 
 function ClockWheel({ items }: { items: ClockItem[] }) {
   const segs = useMemo(() => {
@@ -51,9 +51,9 @@ function ItemRow({ item, idx, cats, onChange, onMove, onRemove }: {
   onChange: (i: ClockItem) => void; onMove: (d: number) => void; onRemove: () => void;
 }) {
   const [picking, setPicking] = useState(false);
-  const kindForSlot = item.slot_type === "sting" ? ["sting", "jingle"] : [item.slot_type];
+  const kindForSlot = item.slot_type === "sting" ? ["sting", "jingle"] : item.slot_type === "series" ? ["programme"] : [item.slot_type];
   const options = cats.filter((c) => kindForSlot.includes(c.kind));
-  const needsCategory = ["song", "jingle", "sting", "advert"].includes(item.slot_type);
+  const needsCategory = ["song", "jingle", "sting", "advert", "series"].includes(item.slot_type);
   return (
     <tr>
       <td className="mono muted">{idx + 1}</td>
@@ -65,7 +65,7 @@ function ItemRow({ item, idx, cats, onChange, onMove, onRemove }: {
       <td>
         {needsCategory && (
           <select value={item.category} onChange={(e) => onChange({ ...item, category: e.target.value })}>
-            <option value="">(any)</option>
+            <option value="">{item.slot_type === "series" ? "(choose series)" : "(any)"}</option>
             {[...new Set(options.map((o) => o.category))].filter(Boolean).map((c) => <option key={c}>{c}</option>)}
           </select>
         )}
@@ -73,6 +73,11 @@ function ItemRow({ item, idx, cats, onChange, onMove, onRemove }: {
           <button className="btn sm" onClick={() => setPicking(true)}>{item.media_id ? `Media #${item.media_id}` : "Choose…"}</button>
         )}
         {(item.slot_type === "news" || item.slot_type === "traffic") && <span className="muted">latest bulletin</span>}
+        {item.slot_type === "show" && (
+          <input value={item.category} placeholder="Show name, e.g. Dead Ringers"
+                 title="Show name as it appears on the show plugin's site"
+                 onChange={(e) => onChange({ ...item, category: e.target.value })} />
+        )}
       </td>
       <td>
         <input className="tiny" type="number" min={0} max={59} placeholder="—"
@@ -194,7 +199,7 @@ export default function Clocks() {
             </table>
             <div className="row gap spread">
               <div className="row gap">
-                {(["song", "jingle", "sting", "news", "traffic", "advert"] as SlotType[]).map((t) => (
+                {(["song", "jingle", "sting", "series", "show", "news", "traffic", "advert"] as SlotType[]).map((t) => (
                   <button key={t} className="btn sm" onClick={() => setItems([...items, { slot_type: t, category: "", media_id: null, hard_minute: null, note: "" }])}>
                     + {t}
                   </button>

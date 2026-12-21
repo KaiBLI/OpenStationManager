@@ -7,8 +7,16 @@ Automated radio playout for a single station, running on a Debian box. It:
 * builds the **schedule** from hour templates ("clocks") and a weekly grid,
   with hard-timed items such as news at :00 and travel at :30;
 * inserts **jingles and stings** from the library;
+* runs **programme blocks**: named stretches of the week (e.g. Mon-Fri
+  18:00-20:00) with their own running order of programmes and songs, pinned
+  start times, and **filler** (trails, interludes, music) to cover the gaps;
+* plays **programme series** in order: a "series" slot in a clock airs the
+  next episode each time, carrying on where it left off (episodes go in
+  `library/programmes/<Series>/` and play in filename order);
 * can play a **top-of-hour file** (e.g. an ident) that starts exactly at
   hh:00:00, fading out whatever is on air (set it on the Grid page);
+* supports **plugins**, e.g. a show source that supplies episodes for
+  `show` slots (see [Plugins](#plugins));
 * airs the newest **news and traffic bulletin** from a drop folder or a polled
   URL, and skips the slot rather than air a stale one;
 * outputs a **128 kbit/s MP3 stream** whose ICY metadata matches the layout
@@ -97,6 +105,36 @@ Useful commands:
 * `osm seed`: create a starter clock
 * `osm generate 2026-12-15T14:00`: print the log for an hour
 
+## Plugins
+
+A plugin is a Python module installed in OSM's virtualenv and listed in
+`osm.toml`:
+
+```toml
+[plugins]
+modules = ["osm_example"]
+
+[plugins.example]        # the plugin's own settings ("osm_" prefix dropped)
+some_setting = "value"
+```
+
+The module provides `setup(ctx)`, which returns the plugin object. It may have:
+
+* `async run()`: a background task, started with the station.
+* `status()`: a dict shown at `GET /api/plugins`.
+* `show_name`, `plan_episode(session, show, at)` and
+  `resolve(session, show, entry)`: a **show provider**. A `show` slot in a
+  clock or block, with the show name as its category, gets its episode from
+  this plugin. `plan_episode` picks an episode when the log is generated.
+  `resolve` returns the local file when the item is queued; returning None
+  skips the item. If no episode is known yet, the slot is planned with a
+  nominal length and filled in later. With several show providers, write
+  the category as `<show_name>:<show>` to choose one.
+
+`plan_episode` and `resolve` run inside the playout loop, so they must not
+use the network. Fetching and downloading belong in `run()`. A plugin that
+fails to load is logged and left out; the station still starts.
+
 ## Layout
 
 | Path | What |
@@ -107,6 +145,7 @@ Useful commands:
 | `backend/osm/streamer.py` | Icecast-source ingest and the listener relay with metadata insertion |
 | `backend/osm/bulletins.py` | news/traffic resolution and URL fetcher |
 | `backend/osm/library.py` | folder scan, tags, artwork |
+| `backend/osm/plugins.py` | plugin loading and the show-provider interface |
 | `liquidsoap/osm.liq` | playout script |
 | `frontend/` | Vite + React UI |
 | `deploy/debian/` | installer, systemd units, example config |

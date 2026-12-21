@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Typed wrappers around the OpenStationManager REST API.
 
-export type SlotType = "song" | "jingle" | "sting" | "advert" | "news" | "traffic" | "file";
-export const SLOT_TYPES: SlotType[] = ["song", "jingle", "sting", "advert", "news", "traffic", "file"];
-export const MEDIA_KINDS = ["song", "jingle", "sting", "advert", "other"] as const;
+export type SlotType = "song" | "jingle" | "sting" | "advert" | "series" | "news" | "traffic" | "file" | "show";
+export const SLOT_TYPES: SlotType[] = ["song", "jingle", "sting", "advert", "series", "news", "traffic", "file", "show"];
+export const MEDIA_KINDS = ["song", "jingle", "sting", "advert", "programme", "other"] as const;
 
 export interface NowItem {
   entry_id: number | null;
@@ -23,6 +23,58 @@ export interface NowItem {
   artwork: string;
   hard: boolean;
   status: string;
+}
+
+export interface Episode {
+  id: number;
+  title: string;
+  duration: number;
+  last_played: string | null;
+}
+
+export interface Series {
+  name: string;
+  episodes: number;
+  last: Episode | null;
+  next: Episode | null;
+  next_is_manual: boolean;
+}
+
+export interface FillerPool {
+  kind: string;
+  category: string;
+}
+
+export interface BlockItem {
+  id?: number;
+  slot_type: SlotType;
+  category: string;
+  media_id: number | null;
+  start_min: number | null;
+  note: string;
+}
+
+export interface BlockSlot {
+  id?: number;
+  weekday: number;
+  start_min: number;
+  duration_min: number;
+}
+
+export interface Block {
+  id: number;
+  name: string;
+  color: string;
+  fill_with_repeat: boolean;
+  filler: FillerPool[];
+  items: BlockItem[];
+  slots: BlockSlot[];
+}
+
+export interface FillerSettings {
+  pools: FillerPool[];
+  fallback_song_category: string;
+  min_gap_s: number;
 }
 
 export interface TopOfHour {
@@ -214,6 +266,16 @@ export const api = {
   deleteClock: (id: number) => request<{ ok: boolean }>("DELETE", `/api/clocks/${id}`),
   grid: () => request<GridCell[]>("GET", "/api/grid"),
   putGrid: (cells: GridCell[]) => request<GridCell[]>("PUT", "/api/grid", cells),
+  series: () => request<Series[]>("GET", "/api/series"),
+  episodes: (name: string) => request<Episode[]>("GET", `/api/series/${encodeURIComponent(name)}/episodes`),
+  setNextEpisode: (series: string, media_id: number | null) =>
+    request<{ series: string; next: Episode | null }>("PUT", "/api/series/next", { series, media_id }),
+  blocks: () => request<Block[]>("GET", "/api/blocks"),
+  createBlock: (b: Omit<Block, "id">) => request<Block>("POST", "/api/blocks", b),
+  updateBlock: (b: Block) => request<Block>("PUT", `/api/blocks/${b.id}`, b),
+  deleteBlock: (id: number) => request<{ ok: boolean }>("DELETE", `/api/blocks/${id}`),
+  filler: () => request<FillerSettings>("GET", "/api/settings/filler"),
+  putFiller: (pools: FillerPool[]) => request<FillerSettings>("PUT", "/api/settings/filler", { pools }),
   topOfHour: () => request<TopOfHour>("GET", "/api/settings/top-of-hour"),
   putTopOfHour: (v: { enabled: boolean; media_id: number | null }) =>
     request<TopOfHour>("PUT", "/api/settings/top-of-hour", v),

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useRef, useState } from "react";
-import { api, Media, MEDIA_KINDS } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, Episode, Media, MEDIA_KINDS, Series } from "../api";
 import { Modal, TypeBadge } from "../components";
 import { fmtDur, useLoad } from "../util";
 
@@ -55,6 +55,76 @@ function EditMedia({ media, onClose, onSaved }: { media: Media; onClose: () => v
         <button className="btn primary" onClick={save}>Save</button>
       </div>
     </Modal>
+  );
+}
+
+/** Programme series: what aired last, what plays next, and a manual override. */
+function SeriesPanel() {
+  const [series, setSeries] = useState<Series[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [eps, setEps] = useState<Episode[]>([]);
+  const [err, setErr] = useState("");
+
+  const load = () => api.series().then(setSeries).catch((e) => setErr(String((e as Error).message)));
+  useEffect(() => { load(); }, []);
+
+  const choose = async (name: string) => {
+    setOpen(name);
+    setEps(await api.episodes(name));
+  };
+  const setNext = async (name: string, id: number | null) => {
+    try {
+      await api.setNextEpisode(name, id);
+      setOpen(null);
+      load();
+    } catch (e) {
+      setErr(String((e as Error).message));
+    }
+  };
+
+  return (
+    <div className="card">
+      <h3>Series</h3>
+      <p className="muted">
+        Add a <em>series</em> slot to a clock and each airing plays the next episode, in filename order,
+        carrying on where it left off and starting again after the last one. Episodes that were skipped
+        stay next in line. Changes apply to hours not yet generated.
+      </p>
+      {err && <div className="notice">{err}</div>}
+      {!series.length && <div className="muted">No series yet: put episodes in library/programmes/&lt;Series&gt;/ and rescan.</div>}
+      {!!series.length && (
+        <table className="table">
+          <thead><tr><th>Series</th><th className="right">Episodes</th><th>Last aired / planned</th><th>Next</th><th /></tr></thead>
+          <tbody>
+            {series.map((s) => (
+              <tr key={s.name}>
+                <td>{s.name}</td>
+                <td className="right mono">{s.episodes}</td>
+                <td>{s.last?.title ?? <span className="muted">none yet</span>}</td>
+                <td>{s.next?.title ?? "—"} {s.next_is_manual && <span className="muted">(chosen)</span>}</td>
+                <td className="right">
+                  <button className="btn sm" onClick={() => choose(s.name)}>Choose next…</button>
+                  {s.next_is_manual && <button className="btn ghost sm" onClick={() => setNext(s.name, null)}>Reset</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {open && (
+        <Modal title={`Next episode of ${open}`} onClose={() => setOpen(null)}>
+          <div className="picker-list">
+            {eps.map((e, i) => (
+              <button key={e.id} className="picker-item" onClick={() => setNext(open, e.id)}>
+                <span className="mono muted">{i + 1}</span>
+                <span className="grow t-title">{e.title}</span>
+                <span className="mono muted">{fmtDur(e.duration)}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -120,6 +190,7 @@ export default function Library() {
           </button>
         ))}
       </div>
+      {kind === "programme" && <SeriesPanel />}
       <div className="lib-layout">
         <div className="card cat-list">
           <h4>Categories</h4>

@@ -22,6 +22,7 @@ apt-get install -y --no-install-recommends \
 echo "==> Creating user and folders"
 id osm >/dev/null 2>&1 || adduser --system --group --home "$DATA" --no-create-home osm
 install -d -o osm -g osm "$DATA" "$DATA/library/music" "$DATA/library/jingles" "$DATA/library/adverts" \
+    "$DATA/library/programmes" \
     "$DATA/bulletins/news" "$DATA/bulletins/traffic" "$DATA/emergency" "$DATA/art"
 install -d -m 0750 -g osm "$ETC"
 
@@ -78,5 +79,6 @@ systemctl enable --now osm.service osm-liquidsoap.service
 echo
 echo "Done. Open http://$(hostname -f 2>/dev/null || hostname):8000/"
 echo "Put music in $DATA/library/music/<Category>/, jingles in $DATA/library/jingles/,"
+echo "programme series in $DATA/library/programmes/<Series>/ (episodes play in filename order),"
 echo "a few safe tracks in $DATA/emergency/, then press 'Rescan folders' in the Library."
 echo "Stream for listeners and the PAD service: http://<host>:8000/stream.mp3"
