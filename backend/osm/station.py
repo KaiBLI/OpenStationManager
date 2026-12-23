@@ -34,7 +34,7 @@ class Station:
         source = SourceServer(hub, cfg.stream.source_host, cfg.stream.source_port, cfg.stream.source_password)
         engine = PlayoutEngine(cfg, db, events)
         plugins = load_plugins(cfg, db)
-        return cls(cfg, db, events, hub, source, engine, BulletinFetcher(cfg), plugins)
+        return cls(cfg, db, events, hub, source, engine, BulletinFetcher(cfg, db), plugins)
 
 
 def get_station(request: Request) -> Station:

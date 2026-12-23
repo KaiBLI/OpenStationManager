@@ -18,7 +18,9 @@ Automated radio playout for a single station, running on a Debian box. It:
 * supports **plugins**, e.g. a show source that supplies episodes for
   `show` slots (see [Plugins](#plugins));
 * airs the newest **news and traffic bulletin** from a drop folder or a polled
-  URL, and skips the slot rather than air a stale one;
+  URL (set on the Bulletins page), optionally over a **music bed** with a
+  lead-in, and skips the slot rather than air a stale one (see
+  [Bulletins](#bulletins));
 * outputs a **128 kbit/s MP3 stream** whose ICY metadata matches the layout
   the PAD service (ODCC) reads (`StreamTitle`, `StreamUrl`, `inf`,
   `track_info`, `UTC`), so ODCC can produce DLS+ text and artwork. See
@@ -81,7 +83,7 @@ Then:
 4. In **Clocks**, edit "Standard hour" or add more clocks. In **Grid**, paint
    them across the week.
 5. Have the newsroom drop bulletins into `/var/lib/osm/bulletins/news/` and
-   `.../traffic/`, or add `[[bulletins.sources]]` URLs.
+   `.../traffic/`, or add a bulletin URL on the **Bulletins** page.
 6. Point ODCC at `http://<host>:8000/stream.mp3`.
 
 All settings are in [deploy/debian/osm.toml.example](deploy/debian/osm.toml.example).
@@ -104,6 +106,39 @@ Useful commands:
 * `osm scan`: scan the library folders
 * `osm seed`: create a starter clock
 * `osm generate 2026-12-15T14:00`: print the log for an hour
+
+## Bulletins
+
+News and traffic slots air the newest bulletin in their folder that is not
+older than `news_max_age_min` / `traffic_max_age_min`. If there is none, the
+slot is skipped.
+
+**Bulletin sources.** On the Bulletins page, add the web address of a
+provider's "latest bulletin" file and how often to check it. OSM asks with
+`If-Modified-Since`/`If-None-Match`, so a check costs one small request and
+the file is only downloaded when it has changed. Fixed sources can also go in
+`osm.toml` as `[[bulletins.sources]]`; they show on the page as `osm.toml`.
+
+A provider that replaces its file a few minutes after the hour (Sky News
+Radio's appears at about hh:02) needs the news slot after that. A slot at
+:00 would air the previous hour's bulletin, because it is still within
+`news_max_age_min`. Put the news item a few minutes into the hour, or lower
+the maximum age.
+
+**Music bed.** Each bulletin kind can have a bed: choose a library file
+(usually a jingle) on the Bulletins page and set
+
+* **lead-in**: seconds the bed plays alone, at full level, before the voice;
+* **bed level**: how loud the bed stays under the voice (% of full);
+* **tail**: seconds the bed carries on after the voice while it fades out.
+
+A bed shorter than the bulletin loops. When a new bulletin arrives, OSM mixes
+it over the bed in the background with ffmpeg (about a second for a
+two-minute bulletin) into `<bulletin folder>/.mixed/`, and the mixed copy
+airs. Until the mix is ready, or if ffmpeg is missing or fails, the plain
+bulletin airs, so a bed never holds up the news. The log notes which one
+aired (`… + bed` or `… (bed not ready)`). The Debian installer installs
+ffmpeg; on an existing box run `sudo apt install ffmpeg`.
 
 ## Plugins
 
@@ -143,7 +178,7 @@ fails to load is logged and left out; the station still starts.
 | `backend/osm/playout.py` | live queue decisions, Liquidsoap client, now-playing, metadata state |
 | `backend/osm/icy.py` | PAD/ICY metadata encoder |
 | `backend/osm/streamer.py` | Icecast-source ingest and the listener relay with metadata insertion |
-| `backend/osm/bulletins.py` | news/traffic resolution and URL fetcher |
+| `backend/osm/bulletins.py` | news/traffic resolution, URL fetcher and music-bed mixing |
 | `backend/osm/library.py` | folder scan, tags, artwork |
 | `backend/osm/plugins.py` | plugin loading and the show-provider interface |
 | `liquidsoap/osm.liq` | playout script |

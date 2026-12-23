@@ -88,7 +88,10 @@ class BulletinConfig:
     nominal_news_s: int = 120
     nominal_traffic_s: int = 60
     keep_hours: int = 24
+    # Sources here are fixed; more can be added on the Bulletins page.
     sources: list[BulletinSource] = field(default_factory=list)
+    # Used to mix music beds under bulletins (Debian package "ffmpeg").
+    ffmpeg: str = "ffmpeg"
 
 
 @dataclass

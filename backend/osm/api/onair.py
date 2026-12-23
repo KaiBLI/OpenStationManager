@@ -7,11 +7,13 @@ import hmac
 import os
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from pydantic import BaseModel
 
-from .. import __version__, bulletins
+from .. import __version__, bulletins, settings
 from ..icy import parse_metadata, decode_track_info
 from ..models import Media
 from ..station import Station, get_station
@@ -106,10 +108,98 @@ def bulletin_status(st: Station = Depends(get_station)):
             "files": [b.as_dict() for b in items[:20]],
         }
     out["sources"] = [
-        {"kind": s.kind, "url": s.url, "interval_s": s.interval_s, "last": st.fetcher.last_result.get(s.url, "")}
-        for s in st.cfg.bulletins.sources
+        {
+            "kind": s.kind,
+            "url": s.url,
+            "interval_s": s.interval_s,
+            "origin": origin,
+            "last": st.fetcher.last_result.get(s.url, ""),
+        }
+        for s, origin in st.fetcher.sources()
     ]
     return out
+
+
+class BulletinSourceIn(BaseModel):
+    kind: str = "news"
+    url: str
+    interval_s: int = 60
+
+
+@router.put("/api/bulletins/sources")
+def bulletin_sources_put(body: list[BulletinSourceIn], st: Station = Depends(get_station)):
+    """Replace the URL sources entered on the Bulletins page."""
+    clean = []
+    for src in body:
+        url = src.url.strip()
+        if src.kind not in settings.BULLETIN_KINDS:
+            raise HTTPException(400, f"Unknown bulletin kind '{src.kind}'")
+        if urlparse(url).scheme not in ("http", "https") or not urlparse(url).netloc:
+            raise HTTPException(400, f"Not a web address: {url}")
+        if not 15 <= src.interval_s <= 86400:
+            raise HTTPException(400, "Check every 15 seconds to 24 hours")
+        clean.append({"kind": src.kind, "url": url, "interval_s": src.interval_s})
+    with st.db.session() as s:
+        settings.set_bulletin_sources(s, clean)
+    return bulletin_status(st)
+
+
+class BedIn(BaseModel):
+    enabled: bool = False
+    media_id: int | None = None
+    lead_in_s: float = 4.0
+    level_pct: int = 25
+    tail_s: float = 3.0
+
+
+def _bed_dict(s, st: Station, kind: str) -> dict:
+    b = settings.bed(s, kind)
+    media = s.get(Media, b.media_id) if b.media_id else None
+    return {
+        "enabled": b.enabled,
+        "media_id": b.media_id,
+        "lead_in_s": b.lead_in_s,
+        "level_pct": b.level_pct,
+        "tail_s": b.tail_s,
+        "media": None
+        if media is None
+        else {
+            "id": media.id,
+            "kind": media.kind,
+            "title": media.title,
+            "artist": media.artist,
+            "duration": round(media.play_length, 2),
+            "available": media.enabled and not media.missing,
+        },
+        "ffmpeg": bulletins.ffmpeg_path(st.cfg) is not None,
+        "status": st.fetcher.bed_status.get(kind, "off" if not b.enabled else "starting"),
+    }
+
+
+@router.get("/api/bulletins/{kind}/bed")
+def bed_get(kind: str, st: Station = Depends(get_station)):
+    if kind not in settings.BULLETIN_KINDS:
+        raise HTTPException(404)
+    with st.db.session() as s:
+        return _bed_dict(s, st, kind)
+
+
+@router.put("/api/bulletins/{kind}/bed")
+def bed_put(kind: str, body: BedIn, st: Station = Depends(get_station)):
+    if kind not in settings.BULLETIN_KINDS:
+        raise HTTPException(404)
+    if not 0 <= body.lead_in_s <= 60 or not 0 <= body.tail_s <= 60:
+        raise HTTPException(400, "Lead-in and tail must be 0 to 60 seconds")
+    if not 0 <= body.level_pct <= 100:
+        raise HTTPException(400, "Bed level must be 0 to 100%")
+    with st.db.session() as s:
+        if body.media_id is not None and s.get(Media, body.media_id) is None:
+            raise HTTPException(404, "No such media item")
+        if body.enabled and body.media_id is None:
+            raise HTTPException(400, "Choose a bed file before switching the bed on")
+        settings.save_bed(s, kind, settings.Bed(**body.model_dump()))
+        st.fetcher.bed_status.pop(kind, None)
+        return _bed_dict(s, st, kind)
 
 
 @router.post("/api/bulletins/{kind}/upload")
@@ -131,7 +221,7 @@ async def bulletin_upload(kind: str, file: UploadFile = File(...), st: Station =
 @router.post("/api/bulletins/fetch")
 async def bulletin_fetch(st: Station = Depends(get_station)):
     results = []
-    for src in st.cfg.bulletins.sources:
+    for src, _origin in await asyncio.to_thread(st.fetcher.sources):
         try:
             p = await asyncio.to_thread(st.fetcher.fetch_once, src)
             results.append({"url": src.url, "saved": p.name if p else None})

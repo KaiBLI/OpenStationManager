@@ -237,10 +237,11 @@ def resolve_entry(session: Session, cfg: Config, e: LogEntry) -> Resolved | None
         b = bulletins.latest_bulletin(cfg, e.slot_type)
         if b is None:
             return None
-        e.resolved_path = str(b.path)
-        e.duration = b.duration
-        e.note = b.path.name
-        return Resolved(str(b.path), None)
+        path, length, note = bulletins.with_bed(session, cfg, e.slot_type, b)
+        e.resolved_path = str(path)
+        e.duration = length
+        e.note = note
+        return Resolved(str(path), None)
     if e.slot_type == "show":
         return resolve_show(session, e)
     media = session.get(Media, e.media_id) if e.media_id else None

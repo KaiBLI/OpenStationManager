@@ -17,7 +17,7 @@ fi
 echo "==> Installing packages"
 apt-get update
 apt-get install -y --no-install-recommends \
-    python3 python3-venv python3-pip liquidsoap nodejs npm rsync ca-certificates
+    python3 python3-venv python3-pip liquidsoap ffmpeg nodejs npm rsync ca-certificates
 
 echo "==> Creating user and folders"
 id osm >/dev/null 2>&1 || adduser --system --group --home "$DATA" --no-create-home osm

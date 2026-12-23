@@ -36,8 +36,10 @@ traffic_max_age_min = 30
 nominal_news_s = 120       # planning length until the real file is known
 nominal_traffic_s = 60
 keep_hours = 24
+# ffmpeg = "ffmpeg"        # mixes music beds under bulletins (set on the Bulletins page)
 
-# Optional: poll a URL for new bulletins (e.g. your news provider's latest file)
+# Optional: poll a URL for new bulletins (e.g. your news provider's latest file).
+# URLs can also be added on the Bulletins page instead.
 # [[bulletins.sources]]
 # kind = "news"
 # url = "https://news.example.com/latest.mp3"

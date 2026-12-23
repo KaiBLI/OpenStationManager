@@ -195,7 +195,29 @@ export interface BulletinKind {
 export interface Bulletins {
   news: BulletinKind;
   traffic: BulletinKind;
-  sources: { kind: string; url: string; interval_s: number; last: string }[];
+  sources: BulletinSource[];
+}
+
+export interface BulletinSource {
+  kind: string;
+  url: string;
+  interval_s: number;
+  origin?: "config" | "web";
+  last?: string;
+}
+
+export interface BulletinBedIn {
+  enabled: boolean;
+  media_id: number | null;
+  lead_in_s: number;
+  level_pct: number;
+  tail_s: number;
+}
+
+export interface BulletinBed extends BulletinBedIn {
+  media: { id: number; kind: string; title: string; artist: string; duration: number; available: boolean } | null;
+  ffmpeg: boolean;
+  status: string;
 }
 
 export interface MetadataPreview {
@@ -295,4 +317,9 @@ export const api = {
     return request<{ ok: boolean; file: string }>("POST", `/api/bulletins/${kind}/upload`, fd);
   },
   fetchBulletins: () => request<unknown[]>("POST", "/api/bulletins/fetch"),
+  putBulletinSources: (sources: BulletinSource[]) =>
+    request<Bulletins>("PUT", "/api/bulletins/sources",
+      sources.map((s) => ({ kind: s.kind, url: s.url, interval_s: s.interval_s }))),
+  bulletinBed: (kind: string) => request<BulletinBed>("GET", `/api/bulletins/${kind}/bed`),
+  putBulletinBed: (kind: string, v: BulletinBedIn) => request<BulletinBed>("PUT", `/api/bulletins/${kind}/bed`, v),
 };

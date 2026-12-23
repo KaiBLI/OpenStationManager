@@ -79,3 +79,59 @@ def filler(session: Session) -> list[dict]:
 
 def set_filler(session: Session, pools: list[dict]) -> None:
     set_json(session, FILLER, pools)
+
+
+BULLETIN_SOURCES = "bulletin_sources"
+BULLETIN_BEDS = "bulletin_beds"
+BULLETIN_KINDS = ("news", "traffic")
+
+
+def bulletin_sources(session: Session) -> list[dict]:
+    """URLs entered in the web UI: [{"kind", "url", "interval_s"}, ...]."""
+    value = get_json(session, BULLETIN_SOURCES, []) or []
+    out = []
+    for v in value:
+        if isinstance(v, dict) and v.get("kind") in BULLETIN_KINDS and v.get("url"):
+            out.append({"kind": v["kind"], "url": str(v["url"]), "interval_s": int(v.get("interval_s") or 60)})
+    return out
+
+
+def set_bulletin_sources(session: Session, sources: list[dict]) -> None:
+    set_json(session, BULLETIN_SOURCES, sources)
+
+
+@dataclass
+class Bed:
+    """A music bed mixed under a bulletin.
+
+    The bed plays alone at full level for ``lead_in_s``, dips to
+    ``level_pct`` while the bulletin is read, then carries on for ``tail_s``
+    after the voice ends while it fades out.
+    """
+
+    enabled: bool = False
+    media_id: int | None = None
+    lead_in_s: float = 4.0
+    level_pct: int = 25
+    tail_s: float = 3.0
+
+
+def bed(session: Session, kind: str) -> Bed:
+    raw = (get_json(session, BULLETIN_BEDS, {}) or {}).get(kind) or {}
+    if not isinstance(raw, dict):
+        return Bed()
+    media_id = raw.get("media_id")
+    d = Bed()
+    return Bed(
+        enabled=bool(raw.get("enabled")),
+        media_id=int(media_id) if media_id else None,
+        lead_in_s=float(raw.get("lead_in_s", d.lead_in_s)),
+        level_pct=int(raw.get("level_pct", d.level_pct)),
+        tail_s=float(raw.get("tail_s", d.tail_s)),
+    )
+
+
+def save_bed(session: Session, kind: str, value: Bed) -> None:
+    beds = get_json(session, BULLETIN_BEDS, {}) or {}
+    beds[kind] = asdict(value)
+    set_json(session, BULLETIN_BEDS, beds)
